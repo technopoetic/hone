@@ -71,7 +71,7 @@ def test_serve_scopes_gitlab_api_calls_to_request_namespace(
         github_token=None, github_owner=None,
         gitlab_token="glpat", gitlab_url="https://git.example.com/gitlab",
         gitlab_namespace="engineering",
-        gitlab_webhook_signing_token="sign")
+        gitlab_webhook_signing_token="whsec_c2VjcmV0")
     monkeypatch.setattr("hone.cli.load_settings", lambda: settings)
     monkeypatch.setattr("hone.cli.load_dotenv", lambda: None)
     monkeypatch.setattr("hone.cli.configure_logging",

@@ -353,7 +353,10 @@ def make_serve_settings(forge, *, with_secret):
     }[forge]
     setattr(settings, credential, "token")
     if with_secret:
-        setattr(settings, secret, "secret")
+        # GitLab's token has real format requirements; an arbitrary string
+        # would now be (correctly) treated as malformed, not merely set.
+        value = GITLAB_SECRET if forge == "gitlab" else "secret"
+        setattr(settings, secret, value)
     return settings
 
 
@@ -410,6 +413,45 @@ def test_healthy_forge_warns_and_serves_when_other_secrets_are_missing(
     serve(settings, process_factory=lambda: lambda req: None)
     assert "GITHUB_WEBHOOK_SECRET" in caplog.text
     assert "GITLAB_WEBHOOK_SIGNING_TOKEN" in caplog.text
+
+
+@pytest.mark.parametrize("invalid_token", ["not-whsec", "whsec_!!!", "whsec_"])
+def test_gitlab_only_invalid_signing_token_refuses(
+        invalid_token, monkeypatch):
+    # A non-empty token whose key material can never validate is not
+    # usable: a GitLab-only deployment must fail at startup, not idle on
+    # a sole route that 403s every delivery.
+    def fail_run(*args, **kwargs):
+        raise AssertionError("server must not bind")
+
+    monkeypatch.setattr("uvicorn.run", fail_run)
+    settings = make_serve_settings("gitlab", with_secret=True)
+    settings.gitlab_webhook_signing_token = invalid_token
+    with pytest.raises(SystemExit, match="GITLAB_WEBHOOK_SIGNING_TOKEN"):
+        serve(settings, process_factory=lambda: lambda req: None)
+
+
+def test_healthy_forge_skips_invalid_gitlab_token_and_unmounts_route(
+        monkeypatch, caplog):
+    # With another healthy route, malformed key material downgrades to
+    # the same warning/skip path as a missing secret — and must not be
+    # handed to create_app as if it could authenticate anything.
+    settings = make_serve_settings("bitbucket", with_secret=True)
+    settings.gitlab_token = "gl-token"
+    settings.gitlab_webhook_signing_token = "not-whsec"
+    caplog.set_level("WARNING", logger="hone")
+    monkeypatch.setattr("uvicorn.run", lambda *args, **kwargs: None)
+    captured: dict = {}
+
+    def fake_create_app(enqueue, **kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr("hone.server.create_app", fake_create_app)
+    serve(settings, process_factory=lambda: lambda req: None)
+    assert "GITLAB_WEBHOOK_SIGNING_TOKEN" in caplog.text
+    assert captured["gitlab_signing_token"] is None
+    assert captured["bitbucket_secret"] == "secret"
 
 
 def test_serve_binds_loopback_only(monkeypatch):

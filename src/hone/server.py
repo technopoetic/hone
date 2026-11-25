@@ -169,6 +169,19 @@ def _valid(secret: str, body: bytes, header: str | None) -> bool:
                                header.removeprefix("sha256=").encode())
 
 
+def _gitlab_signing_key(secret: str | None) -> bytes:
+    """Decode a Standard Webhooks signing token, or return empty bytes for
+    any token that could never authenticate a delivery. Serve gating uses
+    the same judgment as request verification, so malformed key material is
+    "unmounted", never a route that 403s every webhook."""
+    if not secret or not secret.startswith("whsec_"):
+        return b""
+    try:
+        return base64.b64decode(secret[6:], validate=True)
+    except (ValueError, UnicodeError, binascii.Error):
+        return b""
+
+
 def _valid_gitlab(secret: str, body: bytes, message_id: str | None,
                   timestamp: str | None, signatures: str | None) -> bool:
     """Standard Webhooks verification — a total function: every missing,
@@ -177,13 +190,11 @@ def _valid_gitlab(secret: str, body: bytes, message_id: str | None,
     try:
         if not message_id or not timestamp or not signatures:
             return False
-        if not secret.startswith("whsec_"):
+        key = _gitlab_signing_key(secret)
+        if not key:
             return False
         timestamp_number = int(timestamp)
         if abs(time.time() - timestamp_number) > 300:
-            return False
-        key = base64.b64decode(secret[6:], validate=True)
-        if not key:
             return False
         prefix = f"{message_id}.{timestamp}.".encode("ascii")
     except (ValueError, UnicodeError, binascii.Error, OverflowError):
@@ -445,6 +456,8 @@ def validate_serve_webhooks(settings: Settings) -> list[str]:
     refuses partial groups, so that only guards directly constructed
     Settings — where it would otherwise silently mount a zero-route
     server despite full credentials."""
+    gitlab_secret_usable = bool(
+        _gitlab_signing_key(settings.gitlab_webhook_signing_token))
     # (has_credential, has_secret, has_namespace, secret env, namespace env)
     configured = [
         (bool(settings.bitbucket_api_key),
@@ -456,7 +469,7 @@ def validate_serve_webhooks(settings: Settings) -> list[str]:
          bool(settings.github_owner),
          "GITHUB_WEBHOOK_SECRET", "GITHUB_OWNER"),
         (bool(settings.gitlab_token),
-         bool(settings.gitlab_webhook_signing_token),
+         gitlab_secret_usable,
          bool(settings.gitlab_namespace),
          "GITLAB_WEBHOOK_SIGNING_TOKEN", "GITLAB_NAMESPACE"),
     ]
@@ -539,6 +552,10 @@ def serve(settings: Settings, *,
                      daemon=True).start()
     # Mount a route only for a forge with both credentials and a secret:
     # a route that could never validate anything is worse than a 404.
+    # GitLab's malformed key material is already in `missing`, so it takes
+    # the same unmounted path as an absent secret.
+    gitlab_mountable = (settings.gitlab_token
+                        and "GITLAB_WEBHOOK_SIGNING_TOKEN" not in missing)
     app = create_app(
         q.put,
         bitbucket_secret=(settings.bitbucket_webhook_secret
@@ -549,9 +566,9 @@ def serve(settings: Settings, *,
         github_owner=settings.github_owner,
         gitlab_signing_token=(
             settings.gitlab_webhook_signing_token
-            if settings.gitlab_token else None),
+            if gitlab_mountable else None),
         gitlab_namespace=(
-            settings.gitlab_namespace if settings.gitlab_token else None),
+            settings.gitlab_namespace if gitlab_mountable else None),
     )
     # Loopback only: nginx fronts this as the public edge on the droplet.
     # Binding a routable interface would expose the raw port — no body
