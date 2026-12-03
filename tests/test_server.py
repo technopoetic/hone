@@ -1064,14 +1064,16 @@ def gitlab_note_payload(
         text="@hone mute", *, action="create", actor=1001, author=1001,
         noteable_type="MergeRequest", system=False, internal=False,
         note_type=None, position=None):
+    # `position` is always present, null on plain notes: that is the shape
+    # gitlab.com's Note Hook actually sends. Omitting the key here once
+    # hid a filter that ignored every real GitLab command.
     attributes = {
         "action": action, "note": text, "noteable_type": noteable_type,
         "author_id": actor, "system": system, "internal": internal,
+        "position": position,
     }
     if note_type is not None:
         attributes["type"] = note_type
-    if position is not None:
-        attributes["position"] = position
     return {
         "project": {"path_with_namespace": "engineering/platform/hone"},
         "object_attributes": attributes,
@@ -1099,6 +1101,20 @@ def test_gitlab_mute_commands_from_author_enqueue(gitlab_receiver, action):
 def test_gitlab_review_command_enqueues_forced_review(gitlab_receiver):
     client, queued = gitlab_receiver
     response = post_gitlab_note(client, gitlab_note_payload("@hone review"))
+    assert response.status_code == 200
+    assert queued == [ReviewRequest(
+        workspace="engineering/platform", repo="hone", pr_id=9,
+        force=True, forge="gitlab")]
+
+
+def test_gitlab_review_command_with_null_position_enqueues(gitlab_receiver):
+    # Regression: a plain top-level note carries "position": null in the
+    # Note Hook payload; treating key presence as "diff-attached" ignored
+    # every @hone command on gitlab.com.
+    client, queued = gitlab_receiver
+    payload = gitlab_note_payload("@hone review")
+    assert payload["object_attributes"]["position"] is None
+    response = post_gitlab_note(client, payload)
     assert response.status_code == 200
     assert queued == [ReviewRequest(
         workspace="engineering/platform", repo="hone", pr_id=9,
