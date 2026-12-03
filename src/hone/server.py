@@ -177,9 +177,12 @@ def _gitlab_signing_key(secret: str | None) -> bytes:
     if not secret or not secret.startswith("whsec_"):
         return b""
     try:
-        return base64.b64decode(secret[6:], validate=True)
+        key = base64.b64decode(secret[6:], validate=True)
     except (ValueError, UnicodeError, binascii.Error):
         return b""
+    # GitLab generates Standard Webhooks tokens as base64 of exactly 32
+    # key bytes; anything else can never authenticate a real delivery.
+    return key if len(key) == 32 else b""
 
 
 def _valid_gitlab(secret: str, body: bytes, message_id: str | None,
@@ -192,6 +195,10 @@ def _valid_gitlab(secret: str, body: bytes, message_id: str | None,
             return False
         key = _gitlab_signing_key(secret)
         if not key:
+            return False
+        if not timestamp.isdigit():
+            # int() would accept "1_800_000_000"; GitLab only sends
+            # plain digits, so anything else is malformed auth input.
             return False
         timestamp_number = int(timestamp)
         if abs(time.time() - timestamp_number) > 300:

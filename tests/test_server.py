@@ -415,7 +415,12 @@ def test_healthy_forge_warns_and_serves_when_other_secrets_are_missing(
     assert "GITLAB_WEBHOOK_SIGNING_TOKEN" in caplog.text
 
 
-@pytest.mark.parametrize("invalid_token", ["not-whsec", "whsec_!!!", "whsec_"])
+@pytest.mark.parametrize(
+    "invalid_token",
+    ["not-whsec", "whsec_!!!", "whsec_",
+     # base64 of 16 bytes: decodes cleanly but is not a 32-byte key, so
+     # it could never authenticate a real GitLab delivery.
+     "whsec_" + base64.b64encode(b"sixteen-byte-key").decode()])
 def test_gitlab_only_invalid_signing_token_refuses(
         invalid_token, monkeypatch):
     # A non-empty token whose key material can never validate is not
@@ -662,7 +667,10 @@ def test_github_plain_comment_triggers_nothing(github_receiver):
 
 # --- GitLab webhook (/webhook/gitlab) -----------------------------------
 
-GITLAB_KEY = b"a test signing key with adequate entropy"
+# GitLab generates Standard Webhooks signing tokens as base64 of exactly
+# 32 key bytes; the fixtures must match that contract so a length check
+# in production code is exercised against realistic material.
+GITLAB_KEY = b"0123456789abcdef0123456789abcdef"
 GITLAB_SECRET = "whsec_" + base64.b64encode(GITLAB_KEY).decode()
 GITLAB_NAMESPACE = "engineering"
 GITLAB_NOW = 1_800_000_000
@@ -870,6 +878,40 @@ def test_gitlab_malformed_signing_token_is_forbidden(monkeypatch, secret):
     client = TestClient(app, raise_server_exceptions=False)
     body = json.dumps(gitlab_mr_payload()).encode()
     response = post_gitlab(client, body, signature=sign_gitlab(body))
+    assert response.status_code == 403
+    assert queued == []
+
+
+def test_gitlab_wrong_length_signing_key_is_forbidden(monkeypatch):
+    # A valid-base64 key of the wrong length must not authenticate
+    # deliveries either — the fixture signs honestly with the short key,
+    # so only a length check can turn this into a 403.
+    short_key = b"sixteen-byte-key"
+    secret = "whsec_" + base64.b64encode(short_key).decode()
+    monkeypatch.setattr("hone.server.time.time", lambda: GITLAB_NOW)
+    queued = []
+    app = create_app(
+        enqueue=queued.append, gitlab_signing_token=secret,
+        gitlab_namespace=GITLAB_NAMESPACE)
+    client = TestClient(app, raise_server_exceptions=False)
+    body = json.dumps(gitlab_mr_payload()).encode()
+    signed = f"msg-1.{GITLAB_NOW}.".encode() + body
+    digest = hmac.new(short_key, signed, hashlib.sha256).digest()
+    signature = "v1," + base64.b64encode(digest).decode()
+    response = post_gitlab(client, body, signature=signature)
+    assert response.status_code == 403
+    assert queued == []
+
+
+def test_gitlab_underscore_timestamp_is_forbidden(gitlab_receiver):
+    # int() accepts "1_800_000_000", so a delivery whose raw timestamp
+    # contains separators would verify if the signature were computed
+    # over that raw string. GitLab never sends one; reject the shape.
+    client, queued = gitlab_receiver
+    body = json.dumps(gitlab_mr_payload()).encode()
+    response = post_gitlab(
+        client, body, signature=sign_gitlab(body, timestamp="1_800_000_000"),
+        timestamp="1_800_000_000")
     assert response.status_code == 403
     assert queued == []
 

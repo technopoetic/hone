@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import base64
+
 import httpx
 import pytest
 
@@ -71,7 +73,11 @@ def test_serve_scopes_gitlab_api_calls_to_request_namespace(
         github_token=None, github_owner=None,
         gitlab_token="glpat", gitlab_url="https://git.example.com/gitlab",
         gitlab_namespace="engineering",
-        gitlab_webhook_signing_token="whsec_c2VjcmV0")
+        # base64 of exactly 32 key bytes — the shape GitLab actually
+        # generates; a 6-byte key is now (correctly) refused at startup.
+        gitlab_webhook_signing_token=(
+            "whsec_" + base64.b64encode(b"0123456789abcdef"
+                                        b"0123456789abcdef").decode()))
     monkeypatch.setattr("hone.cli.load_settings", lambda: settings)
     monkeypatch.setattr("hone.cli.load_dotenv", lambda: None)
     monkeypatch.setattr("hone.cli.configure_logging",

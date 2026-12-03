@@ -160,7 +160,6 @@ def _normalize_gitlab_url(raw_url):
             and parsed.hostname is not None
             and parsed.username is None
             and parsed.password is None
-            and isinstance(port, int | None)
             and not parsed.query
             and not parsed.fragment
         )
