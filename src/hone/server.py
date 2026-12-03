@@ -404,16 +404,20 @@ def create_app(
                     # the human control plane: edits re-deliver the
                     # pre-edit body, system/internal notes are GitLab's
                     # own bookkeeping, and diff-attached ones are inline
-                    # review commentary (a present `position` key marks
-                    # them even when null, the same key-presence rule the
-                    # client's get_comments uses).
+                    # review commentary. Diff-attached means a NON-null
+                    # `position`: the Note Hook payload carries the key on
+                    # every note, `"position": null` on plain top-level
+                    # ones (observed on gitlab.com 2026-12-03), so key
+                    # presence would ignore every command. This differs
+                    # from get_comments' key-presence rule on purpose: the
+                    # REST notes API omits the key on plain notes.
                     if (type(pr_id) is not int
                             or attributes.get("action") != "create"
                             or attributes.get(
                                 "noteable_type") != "MergeRequest"
                             or attributes.get("system")
                             or attributes.get("internal")
-                            or "position" in attributes
+                            or attributes.get("position") is not None
                             or attributes.get("type") == "DiffNote"):
                         return PlainTextResponse("ignored", status_code=200)
                 except (KeyError, TypeError, AttributeError):
