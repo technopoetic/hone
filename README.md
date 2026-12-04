@@ -127,15 +127,40 @@ commands never fire on GitHub.
 
 ### Webhook setup (GitLab)
 
-When GitLab support is enabled (see Setup), for each project (or the
-group) → **Settings → Webhooks**:
+When GitLab support is enabled (see Setup), each project needs a
+webhook:
 
 - **URL:** `https://<your-host>/webhook/gitlab`
-- **Secret token:** the value of `GITLAB_WEBHOOK_SIGNING_TOKEN` in your
+- **Signing token:** the value of `GITLAB_WEBHOOK_SIGNING_TOKEN` in your
   deployment's `.env` — a GitLab 19.1+ signing token with the `whsec_`
-  prefix
+  prefix (`whsec_` + base64 of exactly 32 bytes). Not the **Secret
+  token** field: that sends `X-Gitlab-Token`, which this route rejects.
 - **Events:** **Merge request events** and **Comment events**
-  (Note Hook)
+  (Note Hook); push events off
+- **SSL verification:** on
+
+**Create the webhook through the API, not the web UI.** The UI can only
+*generate* a new signing token; it cannot accept an existing one. One
+token in `.env` serves every project, so generating a new one in the UI
+would either fail verification or force a `.env` change that breaks
+every other project's hook. The API takes the existing token:
+
+```bash
+TOKEN=...   # the whsec_ value from .env; don't echo it or paste it anywhere logged
+glab api -X POST projects/<project-id-or-url-encoded-path>/hooks \
+  -f url=https://<your-host>/webhook/gitlab -f name=Hone \
+  -F push_events=false -F merge_requests_events=true -F note_events=true \
+  -F enable_ssl_verification=true \
+  -f signing_token="$TOKEN" > /dev/null && echo created
+unset TOKEN
+```
+
+GitLab defaults `push_events` to true, hence the explicit `false`. A
+`422` means a malformed token: usually a trailing newline, quotes, or a
+missing `whsec_` prefix picked up when copying it (check with
+`echo -n "${TOKEN#whsec_}" | base64 -d | wc -c`, which must print 32).
+A group-level webhook would cover every project at once but needs
+GitLab Premium.
 
 Authentication is Standard Webhooks, not a shared-secret comparison:
 GitLab 19.1+ signs the raw body with HMAC-SHA256 keyed by the decoded

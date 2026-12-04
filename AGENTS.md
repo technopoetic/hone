@@ -48,7 +48,9 @@ alias, deploy path, pending rename runbook) lives in the gitignored
   webhook (when GitHub support is on) needs `pull_request` +
   `issue_comment`, content type `application/json`, same reason. The
   GitLab webhook (when on) needs **Merge request events** and
-  **Comment events** (Note Hook), same reason.
+  **Comment events** (Note Hook), same reason; create it with
+  `glab api` and the existing signing token, since GitLab's UI can only
+  generate a new one (README, "Webhook setup (GitLab)").
 - **Stack:** Python ≥3.12, uv, raw `anthropic` SDK (`LLM_BASE_URL` points
   it at any Anthropic-Messages-API-compatible endpoint — Synthetic.new,
   Anthropic directly, a self-hosted proxy; unset means Anthropic
