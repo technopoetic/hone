@@ -51,6 +51,18 @@ come from the `uv`-managed venv; `eslint` needs `npm install` once at
 the project root (see `package.json`). Which tools run against which
 repo is config, not code — see `repos.toml`.
 
+## Local Docker
+
+`deploy_local/` provides the webhook server, one-off reviews, tests, and Ruff
+in isolated per-worktree containers. It requires Docker or Podman with
+Compose; host uv and npm are not needed.
+
+    cd deploy_local
+    ./start-worktree <feature-name>
+
+See `deploy_local/README.md` for setup, health checks, commands, and volume
+retention. Production deployment is unchanged.
+
 ## Usage
 
     uv run hone review https://bitbucket.org/your-workspace/your-repo/pull-requests/7 --dry-run
