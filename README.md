@@ -80,9 +80,10 @@ comment on the PR/MR.
 
     uv run hone serve
 
-Long-running webhook receiver. Binds `127.0.0.1:8420` only — front it
-with whatever reverse proxy and TLS termination you already run. Each
-route mounts only when its forge's credentials AND webhook secret are
+Long-running webhook receiver. Defaults to `127.0.0.1:8420`; override with
+`HONE_HOST` and `HONE_PORT`. Keep the production raw port on loopback and
+front it with whatever reverse proxy and TLS termination you already run.
+Each route mounts only when its forge's credentials AND webhook secret are
 both configured:
 
 - `/webhook/bitbucket` — needs the Bitbucket group +
