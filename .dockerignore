@@ -1,0 +1,12 @@
+.git
+.worktrees
+.venv
+node_modules
+.env
+DEPLOY.local.md
+.pytest_cache
+**/__pycache__
+**/*.pyc
+data
+logs
+*.log

@@ -1,0 +1,30 @@
+services:
+  hone:
+    build:
+      context: ..
+      dockerfile: deploy_local/Dockerfile
+    env_file:
+      - ../.env
+    environment:
+      HONE_DATA_DIR: /data
+      HONE_REPO_CONFIG: /app/repos.toml
+      HONE_HOST: 0.0.0.0
+      HONE_PORT: 8420
+    ports:
+      - "127.0.0.1:${HONE_LOCAL_PORT:-8420}:8420"
+    volumes:
+      - ..:/app:ro
+      - hone_venv:/app/.venv
+      - hone_node_modules:/app/node_modules
+      - hone_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8420/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  hone_venv:
+  hone_node_modules:
+  hone_data:
