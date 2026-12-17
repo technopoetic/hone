@@ -16,6 +16,11 @@ from .tools import MARKER_PREFIX, ToolBox
 
 log = logging.getLogger("hone")
 
+REVIEW_FAILED_COMMENT = """\
+**Review failed:** hone ended without producing a review. Comment
+`@hone review` to try again.\
+"""
+
 
 @dataclass(frozen=True)
 class ReviewJob:
@@ -89,6 +94,12 @@ def run_review(job: ReviewJob, *, forge: Forge, repos: RepoManager,
                                 pr, diffstat,
                                 previous_reviews=previous_reviews),
                             toolbox=toolbox, max_turns=job.max_turns)
+        if not outcome.posted:
+            failure = toolbox.execute(
+                "post_review", {"markdown": REVIEW_FAILED_COMMENT})
+            if failure.is_error:
+                log.error("could not post review failure comment: %s",
+                          failure.content)
         log.info("review finished: posted=%s", outcome.posted)
         return ReviewResult(final_text=outcome.final_text,
                             posted=outcome.posted)

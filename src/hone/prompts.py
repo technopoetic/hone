@@ -73,6 +73,12 @@ If you cannot responsibly post, reply in text with a one-paragraph
 explanation of what blocked you instead.\
 """
 
+POST_REVIEW_RETRY_MESSAGE = """\
+You ended your turn without calling post_review. Call post_review now with
+the completed review. If you cannot responsibly post, reply in text with a
+one-paragraph explanation of what blocked you instead.\
+"""
+
 
 def initial_context(pr: PullRequest,
                     diffstat: list[tuple[str, str, int, int]],

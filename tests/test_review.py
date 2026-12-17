@@ -73,6 +73,10 @@ def test_dry_run_ignores_dedup_marker(tmp_path, fixture_repo, monkeypatch):
                      stop_reason="tool_use"),
         FakeResponse(content=[FakeBlock(type="text", text="## review")],
                      stop_reason="end_turn"),
+        FakeResponse(content=[FakeBlock(type="text", text="## review"),
+                              FakeBlock(type="tool_use", name="post_review",
+                                        input={"markdown": "review body"})],
+                     stop_reason="tool_use"),
     ]
 
     def make_client(api_key, base_url=None):
@@ -94,6 +98,65 @@ def test_dry_run_ignores_dedup_marker(tmp_path, fixture_repo, monkeypatch):
     assert result.skipped is False
     assert result.final_text == "## review"
     assert bb.posted == []              # still a dry run — nothing posted
+
+
+def test_unposted_agent_response_posts_failure_comment(
+        tmp_path, fixture_repo, monkeypatch):
+    responses = [
+        FakeResponse(content=[FakeBlock(type="text", text="first response")],
+                     stop_reason="end_turn"),
+        FakeResponse(content=[FakeBlock(type="text", text="second response")],
+                     stop_reason="end_turn"),
+    ]
+    monkeypatch.setattr(
+        "hone.review.make_client",
+        lambda api_key, base_url=None: FakeClientWrapper(responses),
+    )
+    from hone.repo import RepoManager
+
+    mgr = RepoManager(data_dir=tmp_path / "data",
+                      username="e", api_key="k",
+                      remote_url_for=lambda ws, repo: fixture_repo["url"])
+    bb = FakeBitbucket(fixture_repo)
+
+    result = run_review(ReviewJob(workspace="ws", repo="repo", pr_id=7),
+                        forge=bb, repos=mgr, api_key="fake")
+
+    assert result.posted is False
+    assert len(bb.posted) == 1
+    assert bb.posted[0].startswith(
+        f"<!-- hone:review:{fixture_repo['head_sha']} -->\n")
+    assert "Review failed" in bb.posted[0]
+
+
+def test_unposted_dry_run_prints_failure_comment_without_posting(
+        tmp_path, fixture_repo, monkeypatch, capsys):
+    responses = [
+        FakeResponse(content=[FakeBlock(type="text", text="first response")],
+                     stop_reason="end_turn"),
+        FakeResponse(content=[FakeBlock(type="text", text="second response")],
+                     stop_reason="end_turn"),
+    ]
+    monkeypatch.setattr(
+        "hone.review.make_client",
+        lambda api_key, base_url=None: FakeClientWrapper(responses),
+    )
+    from hone.repo import RepoManager
+
+    mgr = RepoManager(data_dir=tmp_path / "data",
+                      username="e", api_key="k",
+                      remote_url_for=lambda ws, repo: fixture_repo["url"])
+    bb = FakeBitbucket(fixture_repo)
+
+    result = run_review(ReviewJob(workspace="ws", repo="repo", pr_id=7,
+                                  dry_run=True),
+                        forge=bb, repos=mgr, api_key="fake")
+
+    assert result.posted is False
+    assert bb.posted == []
+    output = capsys.readouterr().out
+    assert f"<!-- hone:review:{fixture_repo['head_sha']} -->\n" in output
+    assert "Review failed" in output
 
 
 def test_skips_when_head_already_reviewed(tmp_path, fixture_repo,
@@ -289,6 +352,10 @@ def test_prior_reviews_flow_into_the_prompt(tmp_path, fixture_repo,
     responses = [
         FakeResponse(content=[FakeBlock(type="text", text="## review")],
                      stop_reason="end_turn"),
+        FakeResponse(content=[FakeBlock(type="text", text="## review"),
+                              FakeBlock(type="tool_use", name="post_review",
+                                        input={"markdown": "review body"})],
+                     stop_reason="tool_use"),
     ]
     monkeypatch.setattr(
         "hone.review.make_client",

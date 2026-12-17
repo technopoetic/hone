@@ -80,16 +80,54 @@ def test_loop_executes_tools_until_posted_then_stops():
     assert len(client.calls) == 2
 
 
-def test_text_only_response_ends_without_posting():
+def test_text_only_response_is_prompted_once_to_post():
     client = FakeClientWrapper([
         FakeResponse(content=[FakeBlock(type="text", text="no tools here")],
+                     stop_reason="end_turn"),
+        FakeResponse(content=[FakeBlock(type="tool_use", name="post_review",
+                                        input={"markdown": "review body"})],
+                     stop_reason="tool_use"),
+    ])
+    toolbox = FakeToolbox()
+    outcome = run_agent(client, model="m", system="s",
+                        initial_context="ctx", toolbox=toolbox,
+                        max_turns=10)
+    assert outcome.posted is True
+    assert toolbox.called == ["post_review"]
+    assert len(client.calls) == 2
+    # the fake records messages by reference, so inspect the final list
+    user_messages = [m for m in client.calls[1]["messages"]
+                     if m["role"] == "user" and
+                     isinstance(m.get("content"), str)]
+    assert "post_review" in user_messages[-1]["content"]
+
+
+def test_text_only_response_on_final_turn_gets_one_extra_turn():
+    client = FakeClientWrapper([
+        FakeResponse(content=[FakeBlock(type="text", text="no tools here")],
+                     stop_reason="end_turn"),
+        FakeResponse(content=[FakeBlock(type="tool_use", name="post_review",
+                                        input={"markdown": "review body"})],
+                     stop_reason="tool_use"),
+    ])
+    outcome = run_agent(client, model="m", system="s",
+                        initial_context="ctx", toolbox=FakeToolbox(),
+                        max_turns=1)
+    assert outcome.posted is True
+    assert len(client.calls) == 2
+
+
+def test_zero_turn_limit_makes_no_model_call():
+    client = FakeClientWrapper([
+        FakeResponse(content=[FakeBlock(type="text", text="unused")],
                      stop_reason="end_turn"),
     ])
     outcome = run_agent(client, model="m", system="s",
                         initial_context="ctx", toolbox=FakeToolbox(),
-                        max_turns=10)
+                        max_turns=0)
     assert outcome.posted is False
-    assert outcome.final_text == "no tools here"
+    assert outcome.final_text is None
+    assert client.calls == []
 
 
 def test_turn_limit_returns_unposted():

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import anthropic
 
-from .prompts import FINAL_TURN_MESSAGE
+from .prompts import FINAL_TURN_MESSAGE, POST_REVIEW_RETRY_MESSAGE
 
 log = logging.getLogger("hone")
 
@@ -35,8 +35,13 @@ def _text_of(response) -> str:
 
 def run_agent(client, model: str, system: str, initial_context: str,
               toolbox, max_turns: int = 15) -> AgentOutcome:
+    if max_turns <= 0:
+        return AgentOutcome(final_text=None, posted=False)
     messages = [{"role": "user", "content": initial_context}]
-    for turn in range(1, max_turns + 1):
+    retried_unposted_response = False
+    # A text-only response on the capped turn still gets its one recovery
+    # turn; ordinary tool use never extends the configured budget.
+    for turn in range(1, max_turns + 2):
         if turn == max_turns:
             # nudge the model to conclude rather than vanish past the cap
             messages.append({"role": "user", "content": FINAL_TURN_MESSAGE})
@@ -47,6 +52,13 @@ def run_agent(client, model: str, system: str, initial_context: str,
         messages.append({"role": "assistant",
                          "content": [b.model_dump() for b in resp.content]})
         if resp.stop_reason != "tool_use":
+            if not retried_unposted_response:
+                retried_unposted_response = True
+                log.info("turn %d: stop_reason=%s (requesting post_review)",
+                         turn, resp.stop_reason)
+                messages.append({"role": "user",
+                                 "content": POST_REVIEW_RETRY_MESSAGE})
+                continue
             log.info("turn %d: stop_reason=%s (ending)", turn,
                      resp.stop_reason)
             return AgentOutcome(final_text=_text_of(resp), posted=False)
@@ -64,5 +76,7 @@ def run_agent(client, model: str, system: str, initial_context: str,
                             "is_error": result.is_error})
             if block.name == "post_review" and not result.is_error:
                 return AgentOutcome(final_text=_text_of(resp), posted=True)
+        if turn == max_turns:
+            break
         messages.append({"role": "user", "content": results})
     return AgentOutcome(final_text=None, posted=False)
