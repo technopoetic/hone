@@ -1,4 +1,3 @@
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,7 +11,8 @@ def deploy_copy(tmp_path):
     return tmp_path / "deploy_local"
 
 
-def fake_runtime(tmp_path, *, docker_ps="", busy_ports="", compose_status=0):
+def fake_runtime(tmp_path, *, docker_ps="", busy_ports="", compose_status=0,
+                 docker_info_status=0):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "docker.log"
@@ -23,7 +23,7 @@ def fake_runtime(tmp_path, *, docker_ps="", busy_ports="", compose_status=0):
         "$COMPOSE_PROJECT_NAME" "$HONE_LOCAL_PORT"
 } >> "$DOCKER_LOG"
 if [ "$1" = info ]; then
-    exit 0
+    exit "${FAKE_DOCKER_INFO_STATUS:-0}"
 fi
 if [ "$1" = ps ]; then
     printf '%s' "$FAKE_DOCKER_PS"
@@ -45,12 +45,15 @@ exit 1
 """)
     for executable in (bin_dir / "docker", bin_dir / "nc"):
         executable.chmod(0o755)
+    for utility in ("dirname", "grep"):
+        (bin_dir / utility).symlink_to(shutil.which(utility))
     env = {
-        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "PATH": str(bin_dir),
         "DOCKER_LOG": str(log),
         "FAKE_DOCKER_PS": docker_ps,
         "BUSY_PORTS": busy_ports,
         "FAKE_DOCKER_COMPOSE_STATUS": str(compose_status),
+        "FAKE_DOCKER_INFO_STATUS": str(docker_info_status),
     }
     return env, log
 
@@ -97,10 +100,20 @@ def test_missing_docker_fails_before_compose(tmp_path):
     directory = deploy_copy(tmp_path)
     env, log = fake_runtime(tmp_path)
     (tmp_path / "bin" / "docker").unlink()
+    assert shutil.which("docker", path=env["PATH"]) is None
     result = run_script(directory, "start-worktree", "feature", env)
     assert result.returncode != 0
     assert "docker" in result.stderr
     assert not log.exists()
+
+
+def test_unavailable_daemon_fails_before_compose(tmp_path):
+    directory = deploy_copy(tmp_path)
+    env, log = fake_runtime(tmp_path, docker_info_status=1)
+    result = run_script(directory, "start-worktree", "feature", env)
+    assert result.returncode != 0
+    assert "not available" in result.stderr
+    assert "compose" not in log.read_text()
 
 
 def test_unhealthy_start_never_reports_success(tmp_path):
