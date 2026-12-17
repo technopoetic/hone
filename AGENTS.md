@@ -6,9 +6,14 @@ below all say `hone`. Instance-specific deploy detail (real hostname, SSH
 alias, deploy path, pending rename runbook) lives in the gitignored
 `DEPLOY.local.md`, not here.
 
-- **Build/test:** `uv sync` then `uv run pytest` (all offline). JS-based
-  static checks (eslint) additionally need `npm install` once at the
-  project root — see Phase 3 below.
+- **Build/test:** Docker is the default. Configure `.env`, then
+  `cd deploy_local && ./start-worktree <name>`. Run tests with
+  `COMPOSE_PROJECT_NAME=hone-<name> docker compose -f docker-compose.yml
+  run --rm hone uv run --frozen pytest` (all offline). The image includes
+  Python/uv, git, ripgrep, and Node.js 22/npm for eslint. Host-side
+  `uv sync` / `uv run pytest` plus `npm install` is only the documented
+  fallback when Docker is unavailable or a test specifically needs the
+  host CLI environment.
 - **Run:** `uv run hone review <pr-url> [--dry-run]` — works against a
   Bitbucket, GitHub, or GitLab PR/MR URL, dispatched by `cli.parse_pr_url`
   (GitLab URLs are recognized only against the configured
@@ -63,6 +68,11 @@ alias, deploy path, pending rename runbook) lives in the gitignored
   (mirror/worktree + sweep), tools, markers (comment marker
   protocol: dedup/mute state + prior-review extraction), prompts, agent
   (loop), review (orchestrator, takes any `Forge`), cli, server.
+  `deploy_local/` holds the Docker image, Compose service, no-generated-file
+  worktree start/stop scripts, and local runbook. Source mounts read-only;
+  per-project named volumes isolate `.venv`, `node_modules`, and review
+  data. Script tests use a fully controlled PATH so a missing fake Docker
+  can never fall through to the real host CLI.
 - **Workspace-wide rollout:** `repos.toml` at the project root is the
   tool registry (`[tools.<name>]`, argv) + per-repo enablement
   (`[repos]`, list of tool names). A repo with no entry gets zero static
@@ -145,11 +155,13 @@ alias, deploy path, pending rename runbook) lives in the gitignored
   (same `RepoManager`, header only): username `oauth2`, the PAT as the
   password (see `cli._gitlab_repos`).
 - **Deployment:** runs behind whatever reverse proxy and TLS termination
-  you already have for other services on the same host. Bind uvicorn on
-  `127.0.0.1:8420` only and front it from there — a second reverse proxy
-  just for this buys nothing. Instance-specific detail (hostname, SSH
-  alias, deploy path, rename runbook) is in the gitignored
-  `DEPLOY.local.md`.
+  you already have for other services on the same host. `HONE_HOST` defaults
+  to `127.0.0.1` and `HONE_PORT` to `8420`; keep the production raw port on
+  loopback and front it from there — a second reverse proxy just for this
+  buys nothing. Local Docker explicitly sets `HONE_HOST=0.0.0.0` inside the
+  container but publishes only on host loopback; never publish the raw port
+  on a routable interface. Instance-specific detail (hostname, SSH alias,
+  deploy path, rename runbook) is in the gitignored `DEPLOY.local.md`.
 - **Spec:** `docs/prds/2026-09-17-pr-agent-design.md` (predates Phase 3/4;
   its own "Phases" section was never updated past Phase 2 — treat this
   file as current, not that section). The Bitbucket-optional spec has
@@ -159,7 +171,8 @@ alias, deploy path, pending rename runbook) lives in the gitignored
   `BITBUCKET_WEBHOOK_SECRET`, route moved to `/webhook/bitbucket` —
   no aliases exist). The GitLab forge design is IMPLEMENTED and is the
   current design history:
-  `docs/prds/2026-11-21-gitlab-forge-design.md`.
+  `docs/prds/2026-11-21-gitlab-forge-design.md`. The local Docker design is
+  IMPLEMENTED: `docs/prds/2026-12-17-local-docker-design.md`.
 - **Phase 4 (GitHub done, GitLab done; Gitea not started):** `forge.py`
   holds the shared `PullRequest` + a `Forge` Protocol (structural, not
   an ABC — no inheritance exists elsewhere in this codebase);
