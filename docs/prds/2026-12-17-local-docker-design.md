@@ -70,8 +70,9 @@ Define one `hone` service used for the server and one-off commands.
 - Mount project-scoped named volumes at `/app/.venv`, `/app/node_modules`,
   and `/data`. These isolate dependencies from the host and preserve hone's
   mirrors and logs independently for each worktree.
-- Set `HONE_DATA_DIR=/data`, `HONE_REPO_CONFIG=/app/repos.toml`, and
-  `HONE_HOST=0.0.0.0`.
+- Set `HONE_DATA_DIR=/data`, `HONE_REPO_CONFIG=/app/repos.toml`,
+  `HONE_HOST=0.0.0.0`, and `HONE_PORT=8420`. The explicit port overrides
+  any local `.env` value so it always matches the mapping and health check.
 - Publish container port 8420 as
   `127.0.0.1:${HONE_LOCAL_PORT:-8420}:8420`, keeping the raw service off
   non-loopback host interfaces.
