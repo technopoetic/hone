@@ -581,9 +581,9 @@ def serve(settings: Settings, *,
         gitlab_namespace=(
             settings.gitlab_namespace if gitlab_mountable else None),
     )
-    # Loopback only: nginx fronts this as the public edge on the droplet.
-    # Binding a routable interface would expose the raw port — no body
-    # limits in front of a handler that buffers request.body() before
-    # auth, i.e. an unauthenticated memory-amplification vector.
-    uvicorn.run(app, host="127.0.0.1", port=settings.port,
+    # Loopback by default: nginx fronts the public edge on the droplet.
+    # Docker explicitly sets 0.0.0.0 and publishes only on host loopback.
+    # Never expose the raw port on a routable host interface: the handler
+    # buffers request.body() before authentication.
+    uvicorn.run(app, host=settings.host, port=settings.port,
                 log_level="warning")

@@ -203,6 +203,18 @@ def test_port_from_env(monkeypatch, tmp_path):
     assert s.port == 9000
 
 
+def test_host_defaults_to_loopback(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    settings = load_settings(FULL_ENV)
+    assert settings.host == "127.0.0.1"
+
+
+def test_host_from_env(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    settings = load_settings({**FULL_ENV, "HONE_HOST": "0.0.0.0"})
+    assert settings.host == "0.0.0.0"
+
+
 def test_github_settings_default_to_unconfigured(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     s = load_settings(FULL_ENV)

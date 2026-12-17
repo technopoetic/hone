@@ -340,7 +340,7 @@ def make_serve_settings(forge, *, with_secret):
         bitbucket_workspace="ws", github_token=None, github_owner="octo",
         github_webhook_secret=None, gitlab_token=None,
         gitlab_url="https://gitlab.com", gitlab_namespace="engineering",
-        gitlab_webhook_signing_token=None, port=8420)
+        gitlab_webhook_signing_token=None, port=8420, host="127.0.0.1")
     credential = {
         "bitbucket": "bitbucket_api_key",
         "github": "github_token",
@@ -473,6 +473,19 @@ def test_serve_binds_loopback_only(monkeypatch):
     serve(settings, process_factory=lambda: lambda req: None)
     assert captured["host"] == "127.0.0.1"
     assert captured["port"] == settings.port
+
+
+def test_serve_uses_configured_host(monkeypatch):
+    captured: dict = {}
+
+    def fake_run(app, **kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("uvicorn.run", fake_run)
+    settings = make_serve_settings("bitbucket", with_secret=True)
+    settings.host = "0.0.0.0"
+    serve(settings, process_factory=lambda: lambda req: None)
+    assert captured["host"] == "0.0.0.0"
 
 
 def test_health_endpoint_answers_unauthenticated(receiver):

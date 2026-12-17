@@ -42,6 +42,7 @@ class Settings:
     # (same deferred pattern as github_webhook_secret below).
     bitbucket_webhook_secret: str | None = None
     port: int = 8420
+    host: str = "127.0.0.1"
     # GitHub support is all-or-nothing-but-optional: both set, or both
     # unset — see load_settings. github_webhook_secret is checked only at
     # serve-time (same deferred pattern as bitbucket_webhook_secret
@@ -112,6 +113,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         bitbucket_webhook_secret=(
             source.get("BITBUCKET_WEBHOOK_SECRET") or None),
         port=int(source.get("HONE_PORT", "8420")),
+        host=source.get("HONE_HOST") or "127.0.0.1",
         github_token=github[0],
         github_owner=github[1],
         github_webhook_secret=source.get("GITHUB_WEBHOOK_SECRET") or None,
