@@ -1,0 +1,65 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+    echo "Usage: $0 <worktree-name>" >&2
+    exit 2
+}
+
+WORKTREE_NAME="${1:-}"
+if [[ ! "$WORKTREE_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+    echo "Worktree name must use lowercase letters, digits, '-' or '_'," >&2
+    echo "and start with a letter or digit." >&2
+    usage
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
+
+if [ ! -f "$PROJECT_ROOT/.env" ]; then
+    echo "Missing $PROJECT_ROOT/.env; copy .env.example and configure it." >&2
+    exit 1
+fi
+for command in docker nc; do
+    if ! command -v "$command" >/dev/null 2>&1; then
+        echo "Required command is not installed: $command" >&2
+        exit 1
+    fi
+done
+if ! docker info >/dev/null 2>&1; then
+    echo "Docker/Podman is not available." >&2
+    exit 1
+fi
+
+port_in_use() {
+    local port="$1"
+    if nc -z 127.0.0.1 "$port" 2>/dev/null; then
+        return 0
+    fi
+    docker ps --format '{{.Ports}}' | grep -q ":${port}->"
+}
+
+PORT=8420
+while port_in_use "$PORT"; do
+    PORT=$((PORT + 1))
+    if [ "$PORT" -gt 8499 ]; then
+        echo "No available ports in range 8420-8499." >&2
+        exit 1
+    fi
+done
+
+export COMPOSE_PROJECT_NAME="hone-$WORKTREE_NAME"
+export HONE_LOCAL_PORT="$PORT"
+
+if ! docker compose -f "$COMPOSE_FILE" \
+        up -d --build --wait --wait-timeout 60; then
+    docker compose -f "$COMPOSE_FILE" ps || true
+    echo "hone failed to become healthy; inspect logs with:" >&2
+    echo "  COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME \\" >&2
+    echo "  docker compose -f $COMPOSE_FILE logs" >&2
+    exit 1
+fi
+
+echo "hone healthy at http://127.0.0.1:$PORT/health"
+echo "Stop with: $SCRIPT_DIR/stop-worktree $WORKTREE_NAME"

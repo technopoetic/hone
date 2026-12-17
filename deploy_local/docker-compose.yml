@@ -10,6 +10,9 @@ services:
       HONE_REPO_CONFIG: /app/repos.toml
       HONE_HOST: 0.0.0.0
       HONE_PORT: 8420
+      PYTEST_ADDOPTS: -p no:cacheprovider
+      RUFF_CACHE_DIR: /tmp/ruff-cache
+      UV_LINK_MODE: copy
     ports:
       - "127.0.0.1:${HONE_LOCAL_PORT:-8420}:8420"
     volumes:

@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+
+WORKTREE_NAME="${1:-}"
+if [[ ! "$WORKTREE_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+    echo "Worktree name must use lowercase letters, digits, '-' or '_'," >&2
+    echo "and start with a letter or digit." >&2
+    exit 2
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
+export COMPOSE_PROJECT_NAME="hone-$WORKTREE_NAME"
+
+if ! docker info >/dev/null 2>&1; then
+    echo "Docker/Podman is not available." >&2
+    exit 1
+fi
+
+# Stop only: mirrors, logs, dependency volumes, and containers all remain.
+docker compose -f "$COMPOSE_FILE" stop
